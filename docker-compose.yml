@@ -1,0 +1,68 @@
+services:
+  # Брокер сообщений
+  rabbitmq:
+    image: rabbitmq:4
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  # База Orders Service
+  orders-db:
+    image: postgres:17
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=orders
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  # База Payments Service
+  payments-db:
+    image: postgres:17
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=payments
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  # Orders Service — заказы
+  orders:
+    build: ./src/OrdersService
+    environment:
+      - ConnectionStrings__Db=Host=orders-db;Database=orders;Username=postgres;Password=postgres
+      - RabbitHost=rabbitmq
+    depends_on:
+      orders-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # Payments Service — счета и оплата
+  payments:
+    build: ./src/PaymentsService
+    environment:
+      - ConnectionStrings__Db=Host=payments-db;Database=payments;Username=postgres;Password=postgres
+      - RabbitHost=rabbitmq
+    depends_on:
+      payments-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # API Gateway — единая точка входа, только маршрутизация
+  gateway:
+    build: ./src/Gateway
+    ports:
+      - "8080:8080"
+    depends_on:
+      - orders
+      - payments
